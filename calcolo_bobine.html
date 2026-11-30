@@ -292,6 +292,10 @@ function costruisciSchema(reels,D,ordine,df,sc,ctx){
     let out=lanes.map(l=> l==='C' ? cent[ci++] : rest[bi++]);
     if(ctx && ctx.opz && ctx.opz.doppieCentrali && ctx.v.tipo==='container'){ const si=out.findIndex(p=>p.reels.length===1); if(si>=0 && si<out.length-1){ const [x]=out.splice(si,1); out.push(x); } }
     out.forEach((p,k)=>{ p.lane=lanes[k]; p.centrale=(lanes[k]==='C'); });
+    if(ctx && ctx.opz && ctx.opz.doppieCentrali && ctx.v.tipo==='container'){   // singola finale: non centrale, affiancata all'ultima doppia (lato A/B)
+      const n=out.length, u=out[n-1];
+      if(n>1 && u.reels.length===1 && u.lane==='C'){ const pl=out[n-2].lane==='L'?'R':'L'; u.lane=pl; u.centrale=false; }
+    }
     return out;
   };
   // regola pesi con zona assi arretrata: le singole in coda (oltre gli assi) fanno spostare le doppie dentro la zona
@@ -324,7 +328,7 @@ function valuta(reels, v, opz, schema, ordine){
     const sim=simula(pile,v,opz), caricate=pile.reduce((s,p)=>s+p.reels.length,0);
     return {ok, schema, D:pile.filter(p=>p.reels.length>1).length, S:pile.filter(p=>p.reels.length===1).length,
       pile, sim, caricate, fuori:N-caricate, extra:0, ordine:ok?ordine:'geo', leadPref,
-      centrali:sim.placed.filter(p=>p.lane==='C').length};
+      centrali:sim.placed.filter(p=>p.lane==='C' && (!opz.doppieCentrali || p.doppia)).length};
   };
   // SOLO SINGOLE: tutte le N bobine sono singole (N posizioni); alcune stanno in corsia centrale e fanno parte delle N.
   // Si sceglie lo schema che porta il carico il più vicino possibile alla lunghezza del mezzo.
@@ -353,7 +357,7 @@ function valuta(reels, v, opz, schema, ordine){
   if(opz.soloSingole){
     for(const D of candidati){ const pile=prova(D); if(pile) return risultato(pile,true); }
   } else if(opz.tutteDoppie){
-    const pile=prova(maxD); if(pile && (!(opz.nCentrali>=0) || pile.filter(p=>p.centrale).length===opz.nCentrali)){ const r=risultato(pile,true); if(opz.doppieCentrali){ r.dc=true; const dm=Math.max(...pile.map(p=>p.d)); r.vuotoOk=(v.L-r.sim.lung)<=(opz.vuotoMax>0?opz.vuotoMax:0.85)*dm; } return r; }   // tutte in colonne doppie; le centrali compaiono solo se servono per farle entrare
+    const pile=prova(maxD); if(pile && (!(opz.nCentrali>=0) || pile.filter(p=>p.centrale).length===opz.nCentrali)){ const r=risultato(pile,true); if(opz.doppieCentrali){ r.dc=true; { const lib=v.L-r.sim.lung; r.vuotoOk = lib>=400 && lib<=600; } } return r; }   // tutte in colonne doppie; le centrali compaiono solo se servono per farle entrare
   } else if(prova(maxD)){
     let lo=0, hi=maxD;                       // più doppie = più corto: si cerca il minimo D che entra
     while(lo<hi){ const mid=(lo+hi)>>1; if(prova(mid)) hi=mid; else lo=mid+1; }
@@ -426,10 +430,16 @@ function migliore(a,b){ // true se a è meglio di b
     if(a.leadPref!==b.leadPref) return a.leadPref;
     return a.centrali<b.centrali;
   }
-  if(a.dc && b.dc){                                       // tutte doppie + centrali: le centrali servono a riempire il mezzo (più pieno possibile, a parità meno centrali)
+  if(a.dc && b.dc){                                       // container, tutte doppie + centrali: carico "pieno" con 400-600 mm liberi in coda (margine di sicurezza)
+    if(!!a.vuotoOk!==!!b.vuotoOk) return !!a.vuotoOk;
+    if(a.vuotoOk){
+      if(a.centrali!==b.centrali) return a.centrali<b.centrali;
+      if(a.leadPref!==b.leadPref) return a.leadPref;
+      const pp=r=>r.sim.placed.reduce((t,p,k)=>t+(p.lane==='C'&&p.doppia?k:0),0);   // centrali il più possibile verso la cabina
+      return pp(a)<pp(b);
+    }
     if(Math.abs(a.sim.lung-b.sim.lung)>1) return a.sim.lung>b.sim.lung;
-    if(a.centrali!==b.centrali) return a.centrali<b.centrali;
-    return a.leadPref;
+    return a.centrali<b.centrali;
   }
   if(a.D!==b.D) return a.D<b.D;
   if(a.centrali!==b.centrali) return a.centrali<b.centrali;   // centrali solo se servono davvero
@@ -682,11 +692,11 @@ function calcola(){
   catch(e){ out.innerHTML=`<div class="warn">${e.message}</div>`; return; }
   const opz=leggiOpz(), piano=pianifica(tipi,v,opz), r=piano.scelto, best=piano.best, lr=piano.lr;
   const desc=tipi.map(t=>`${t.qta} × Ø${fmt(t.d)} mm${opz.forza==='consegne'?` (cons. ${t.cons})`:''}`).join(' · ')+(opz.fripa?' · FRIPA':'')+(opz.singDavanti?' · DIAMETRO 1400':'')+(opz.forza==='diam'?' · DIAMETRI DIVERSI':'')+(opz.forza==='consegne'?` · DUE SCARICHI (davanti: consegna ${opz.davanti})`:'');
-  let h=`<section class="card rep"><div class="pr-only"><h1>Calcolo carico bobine – ${v.nome}</h1><p>${new Date().toLocaleDateString('it-IT')} · ${desc} · interno ${fmt(v.L)} × ${fmt(v.W)} mm · v.30.11-b</p></div>`;
+  let h=`<section class="card rep"><div class="pr-only"><h1>Calcolo carico bobine – ${v.nome}</h1><p>${new Date().toLocaleDateString('it-IT')} · ${desc} · interno ${fmt(v.L)} × ${fmt(v.W)} mm · v.30.11-f</p></div>`;
   if(!piano.reels.length) h+=`<div class="big">Nessuna bobina caricabile</div>`;
   else {
     h+=`<div class="hero"><div class="tile t1"><b>${r.D}</b><span>colonne doppie</span></div><div class="tile t2"><b>${r.S}</b><span>singole</span></div><div class="tile t3"><b>${r.centrali}${r.aggiunte&&r.aggiunte.length?' <small style="font-size:20px;font-weight:700">+'+r.aggiunte.length+'</small>':''}</b><span>centrali${r.aggiunte&&r.aggiunte.length?' (+ aggiunte)':''}</span></div><div class="tile t4"><b>${r.caricate}</b><span>bobine caricate</span></div></div>`;
-    h+=`<div class="kpi"><span class="hl">${v.nome}</span><span class="hl">${r.caricate} bobine = ${r.pile.length} posizioni</span><span>schema ${nomeSchema(r.schema)}</span><span>${r.centrali} centrali</span><span>lunghezza usata ${fmt(r.sim.lung)} / ${fmt(v.L)} mm</span></div>`;
+    h+=`<div class="kpi"><span class="hl">${v.nome}</span><span class="hl">${r.caricate} bobine = ${r.pile.length} posizioni</span><span>schema ${(r.dc&&r.S>0)?nomeSchema(r.schema).replace(/(\d+ )?centr(ale|ali) in fondo/,'singola in fondo'):nomeSchema(r.schema)}</span><span>${r.centrali} centrali</span><span>lunghezza usata ${fmt(r.sim.lung)} / ${fmt(v.L)} mm</span></div>`;
     if(r.ok){
       if(r.aggiunte && r.aggiunte.length){ const n=r.aggiunte.length, ai=r.aggInfo;
         const pos=[]; { let prev=0; ai.pile.forEach(p=>{ if(p.aggiunta) pos.push(prev===0?'C'+(pos.length+1)+' subito verso la cabina, prima della n. 1':'C'+(pos.length+1)+' dopo la n. '+prev); else prev++; }); }
@@ -714,8 +724,8 @@ function calcola(){
       else h+=`<div class="info"><b>Non servono colonne centrali:</b> alternando lato A e lato B si riempie al meglio il mezzo.</div>`;
     }
     if(r.ok && !lr.ok && !opz.soloSingole && !(opz.nCentrali>=0)) h+=`<div class="warn">Alternando solo lato A / lato B le bobine non entrano tutte: servono le colonne centrali.</div>`;
-    const fin=r.sim.placed.filter(p=>p.finale);
-    if(fin.length && !opz.soloSingole) h+=`<div class="info"><b>Per riempire tutto il ${v.tipo==='bilico'?'bilico':'mezzo'}</b> ${fin.length===1?'serve 1 colonna centrale':'servono '+fin.length+' colonne centrali'} (2 bobine sovrapposte, posizione n. ${r.sim.placed.map((p,k)=>p.finale?k+1:0).filter(x=>x).join(', ')}): non sono né accoppiate né sfalsate, stanno in mezzo appoggiate alla pila più avanzata${r.sim.placed[0]&&r.sim.placed[0].finale?' (la prima subito verso la cabina)':''}.</div>`;
+    const fin=r.sim.placed.filter(p=>p.finale && (!opz.doppieCentrali || p.doppia));
+    if(fin.length && !opz.soloSingole) h+=`<div class="info"><b>Per riempire tutto il ${v.tipo==='bilico'?'bilico':'mezzo'}</b> ${fin.length===1?'serve 1 colonna centrale':'servono '+fin.length+' colonne centrali'} (2 bobine sovrapposte, posizione n. ${r.sim.placed.map((p,k)=>(p.finale&&(!opz.doppieCentrali||p.doppia))?k+1:0).filter(x=>x).join(', ')}): non sono né accoppiate né sfalsate, stanno in mezzo appoggiate alla pila più avanzata${r.sim.placed[0]&&r.sim.placed[0].finale?' (la prima subito verso la cabina)':''}.</div>`;
     const dsp=r.sim.placed.findIndex(p=>p.dispari);
     if(dsp>=0) h+=`<div class="info"><b>Singole dispari (${r.S}):</b> la singola in più (n. ${dsp+1}) è stata messa in fondo al camion.</div>`;
     h+=blocchiPesi(piano,r,v,opz);
