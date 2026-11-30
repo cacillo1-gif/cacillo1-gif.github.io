@@ -279,7 +279,8 @@ function primaCentrale(out,ctx){
   return out;
 }
 function costruisciSchema(reels,D,ordine,df,sc,ctx){
-  const ordered=costruisciPile(reels,D,ordine,df), P=ordered.length, lanes=corsie(sc,P);
+  let ordered=costruisciPile(reels,D,ordine,df); const P=ordered.length, lanes=corsie(sc,P);
+  if(ctx && ctx.opz && ctx.opz.doppieCentrali && ctx.v.tipo==='container') ordered=ordered.filter(p=>p.reels.length>1).concat(ordered.filter(p=>p.reels.length===1));   // container: la singola dispari va per ultima, prima tutte doppie
   const c=lanes.filter(x=>x==='C').length;
   if(c>D || !centraliOk(lanes)) return null;
   if(c>0 && ctx && df && ctx.v.tipo==='bilico' && reels.length%2===1) return null;   // singole dispari: doppie sempre affiancate, solo l'ultima singola è centrale
@@ -288,7 +289,8 @@ function costruisciSchema(reels,D,ordine,df,sc,ctx){
     for(let i=rest.length-1;i>=0 && cent.length<c;i--) if(rest[i].reels.length>1){ cent.unshift(rest[i]); rest.splice(i,1); }
     if(cent.length<c) return null;
     let ci=0, bi=0;
-    const out=lanes.map(l=> l==='C' ? cent[ci++] : rest[bi++]);
+    let out=lanes.map(l=> l==='C' ? cent[ci++] : rest[bi++]);
+    if(ctx && ctx.opz && ctx.opz.doppieCentrali && ctx.v.tipo==='container'){ const si=out.findIndex(p=>p.reels.length===1); if(si>=0 && si<out.length-1){ const [x]=out.splice(si,1); out.push(x); } }
     out.forEach((p,k)=>{ p.lane=lanes[k]; p.centrale=(lanes[k]==='C'); });
     return out;
   };
@@ -680,7 +682,7 @@ function calcola(){
   catch(e){ out.innerHTML=`<div class="warn">${e.message}</div>`; return; }
   const opz=leggiOpz(), piano=pianifica(tipi,v,opz), r=piano.scelto, best=piano.best, lr=piano.lr;
   const desc=tipi.map(t=>`${t.qta} × Ø${fmt(t.d)} mm${opz.forza==='consegne'?` (cons. ${t.cons})`:''}`).join(' · ')+(opz.fripa?' · FRIPA':'')+(opz.singDavanti?' · DIAMETRO 1400':'')+(opz.forza==='diam'?' · DIAMETRI DIVERSI':'')+(opz.forza==='consegne'?` · DUE SCARICHI (davanti: consegna ${opz.davanti})`:'');
-  let h=`<section class="card rep"><div class="pr-only"><h1>Calcolo carico bobine – ${v.nome}</h1><p>${new Date().toLocaleDateString('it-IT')} · ${desc} · interno ${fmt(v.L)} × ${fmt(v.W)} mm · v.26.11-h</p></div>`;
+  let h=`<section class="card rep"><div class="pr-only"><h1>Calcolo carico bobine – ${v.nome}</h1><p>${new Date().toLocaleDateString('it-IT')} · ${desc} · interno ${fmt(v.L)} × ${fmt(v.W)} mm · v.30.11-b</p></div>`;
   if(!piano.reels.length) h+=`<div class="big">Nessuna bobina caricabile</div>`;
   else {
     h+=`<div class="hero"><div class="tile t1"><b>${r.D}</b><span>colonne doppie</span></div><div class="tile t2"><b>${r.S}</b><span>singole</span></div><div class="tile t3"><b>${r.centrali}${r.aggiunte&&r.aggiunte.length?' <small style="font-size:20px;font-weight:700">+'+r.aggiunte.length+'</small>':''}</b><span>centrali${r.aggiunte&&r.aggiunte.length?' (+ aggiunte)':''}</span></div><div class="tile t4"><b>${r.caricate}</b><span>bobine caricate</span></div></div>`;
