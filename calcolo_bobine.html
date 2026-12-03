@@ -302,11 +302,16 @@ function costruisciSchema(reels,D,ordine,df,sc,ctx){
   if(ctx && ordine==='peso' && ctx.v.tipo==='bilico' && ctx.opz.zonaSpost>0 && D>0){
     const z=zonaAssiLimiti(ctx.v,ctx.opz), idxS=[]; ordered.forEach((p,k)=>{ if(p.reels.length===1) idxS.push(k); });
     let best=null;
+    // Regola fissa bilico con tante singole: 7 coppie di singole davanti (14), poi le doppie, le altre singole dietro (l'eventuale dispari in fondo)
+    const tFix=(!ctx.opz.singDavanti && idxS.length>14)?idxS.length-14:null;
+    for(let pass=(tFix===null?1:0); pass<2 && !best; pass++)
     for(let t=0;t<=(ctx.opz.singDavanti?0:idxS.length);t++){
+      if(pass===0 && t!==tFix) continue;
       if(df && (idxS.length-t)%2!==0) continue;          // singole dispari: davanti sempre in coppie allineate A–B, la singola in più dietro
       const tail=idxS.slice(idxS.length-t), tset=new Set(tail);
       const ord=ordered.filter((p,k)=>!tset.has(k)).concat(tail.map(k=>ordered[k]));
-      const out=assegna(ord); if(!out) continue;
+      let out=assegna(ord); if(!out) continue;
+      if(pass===0 && df && idxS.length%2===1){ out=(ctx.opz.singDavanti&&!ctx.opz.dispari)?primaCentrale(out,ctx):ultimaCentrale(out,ctx); if(!out) continue; }   // regola fissa: valuta con la singola dispari già in fondo
       const sim=simula(out,ctx.v,ctx.opz); if(sim.lung>ctx.v.L+TOLL) continue;
       const dentro=sim.placed.filter(p=>p.doppia && p.x>=z.a && p.x<=z.b).length;
       const oltre=sim.placed.filter(p=>p.doppia && p.x>z.b).length;      // doppie rimaste dietro la zona assi
@@ -692,7 +697,7 @@ function calcola(){
   catch(e){ out.innerHTML=`<div class="warn">${e.message}</div>`; return; }
   const opz=leggiOpz(), piano=pianifica(tipi,v,opz), r=piano.scelto, best=piano.best, lr=piano.lr;
   const desc=tipi.map(t=>`${t.qta} × Ø${fmt(t.d)} mm${opz.forza==='consegne'?` (cons. ${t.cons})`:''}`).join(' · ')+(opz.fripa?' · FRIPA':'')+(opz.singDavanti?' · DIAMETRO 1400':'')+(opz.forza==='diam'?' · DIAMETRI DIVERSI':'')+(opz.forza==='consegne'?` · DUE SCARICHI (davanti: consegna ${opz.davanti})`:'');
-  let h=`<section class="card rep"><div class="pr-only"><h1>Calcolo carico bobine – ${v.nome}</h1><p>${new Date().toLocaleDateString('it-IT')} · ${desc} · interno ${fmt(v.L)} × ${fmt(v.W)} mm · v.30.11-f</p></div>`;
+  let h=`<section class="card rep"><div class="pr-only"><h1>Calcolo carico bobine – ${v.nome}</h1><p>${new Date().toLocaleDateString('it-IT')} · ${desc} · interno ${fmt(v.L)} × ${fmt(v.W)} mm · v.03.12-a</p></div>`;
   if(!piano.reels.length) h+=`<div class="big">Nessuna bobina caricabile</div>`;
   else {
     h+=`<div class="hero"><div class="tile t1"><b>${r.D}</b><span>colonne doppie</span></div><div class="tile t2"><b>${r.S}</b><span>singole</span></div><div class="tile t3"><b>${r.centrali}${r.aggiunte&&r.aggiunte.length?' <small style="font-size:20px;font-weight:700">+'+r.aggiunte.length+'</small>':''}</b><span>centrali${r.aggiunte&&r.aggiunte.length?' (+ aggiunte)':''}</span></div><div class="tile t4"><b>${r.caricate}</b><span>bobine caricate</span></div></div>`;
