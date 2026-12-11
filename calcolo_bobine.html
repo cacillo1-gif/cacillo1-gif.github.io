@@ -139,6 +139,17 @@
     <p style="margin:14px 0 0"><button id="calcola" class="pri" type="button">Calcola il carico</button></p>
   </section>
 </div>
+<section class="card noprint" id="nav">
+  <h2><span class="n">3</span>Navetta: quanti viaggi di bilico servono</h2>
+  <p class="note" style="margin:0 0 10px">Inserisci diametro e quantità delle bobine da trasportare: il programma calcola quante bobine entrano in un bilico con lo schema di carico della navetta e quanti viaggi servono.</p>
+  <table id="navTab">
+    <thead><tr><th>Diametro (mm)</th><th>Quantità</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <p style="margin:10px 0 0"><button id="navAdd" type="button">+ Aggiungi altro diametro</button></p>
+  <p style="margin:14px 0 0"><button id="navCalcola" class="pri" type="button">Calcola i viaggi</button></p>
+  <div id="navRis" style="margin-top:14px"></div>
+</section>
 <div id="ris"></div>
 </main>
 
@@ -697,7 +708,7 @@ function calcola(){
   catch(e){ out.innerHTML=`<div class="warn">${e.message}</div>`; return; }
   const opz=leggiOpz(), piano=pianifica(tipi,v,opz), r=piano.scelto, best=piano.best, lr=piano.lr;
   const desc=tipi.map(t=>`${t.qta} × Ø${fmt(t.d)} mm${opz.forza==='consegne'?` (cons. ${t.cons})`:''}`).join(' · ')+(opz.fripa?' · FRIPA':'')+(opz.singDavanti?' · DIAMETRO 1400':'')+(opz.forza==='diam'?' · DIAMETRI DIVERSI':'')+(opz.forza==='consegne'?` · DUE SCARICHI (davanti: consegna ${opz.davanti})`:'');
-  let h=`<section class="card rep"><div class="pr-only"><h1>Calcolo carico bobine – ${v.nome}</h1><p>${new Date().toLocaleDateString('it-IT')} · ${desc} · interno ${fmt(v.L)} × ${fmt(v.W)} mm · v.03.12-a</p></div>`;
+  let h=`<section class="card rep"><div class="pr-only"><h1>Calcolo carico bobine – ${v.nome}</h1><p>${new Date().toLocaleDateString('it-IT')} · ${desc} · interno ${fmt(v.L)} × ${fmt(v.W)} mm · v.11.12-b</p></div>`;
   if(!piano.reels.length) h+=`<div class="big">Nessuna bobina caricabile</div>`;
   else {
     h+=`<div class="hero"><div class="tile t1"><b>${r.D}</b><span>colonne doppie</span></div><div class="tile t2"><b>${r.S}</b><span>singole</span></div><div class="tile t3"><b>${r.centrali}${r.aggiunte&&r.aggiunte.length?' <small style="font-size:20px;font-weight:700">+'+r.aggiunte.length+'</small>':''}</b><span>centrali${r.aggiunte&&r.aggiunte.length?' (+ aggiunte)':''}</span></div><div class="tile t4"><b>${r.caricate}</b><span>bobine caricate</span></div></div>`;
@@ -764,6 +775,56 @@ function calcola(){
   out.scrollIntoView({behavior:'smooth'});
 }
 
+
+/* ===== Navetta: numero di viaggi di bilico ===== */
+function navAddRiga(d='',q=''){
+  const tr=document.createElement('tr');
+  tr.innerHTML=`<td><input type="number" min="1" value="${d}"></td><td><input type="number" min="1" value="${q}"></td><td><button class="x" type="button" title="Togli">✕</button></td>`;
+  tr.querySelector('button').onclick=()=>{ if($('navTab').tBodies[0].rows.length>1) tr.remove(); };
+  $('navTab').tBodies[0].appendChild(tr);
+}
+// Schema navetta (per motivi di peso): Ø fino a 1200 → 4 singole davanti, 2 dietro, il resto doppie; Ø oltre 1200 → 1 singola davanti e 1 dietro (al centro), il resto doppie
+function navSchema(d){ return d<=1200 ? {f:4,r:2,c:false} : {f:1,r:1,c:true}; }
+function navPile(d,n,sc,D,v,opz){   // n bobine: f davanti, r dietro, D doppie (n-f-r deve essere 2D, altrimenti una singola in più dietro)
+  const mk=(q,l)=>({reels:Array(q).fill({d,kg:1}),d,kg:q,lane:l});
+  const out=[]; let k=0; const alt=()=>(k++%2===0?'L':'R');
+  const f=Math.min(sc.f,n), rest=n-f;
+  if(sc.c){ for(let i=0;i<f;i++) out.push(mk(1,'C')); } else for(let i=0;i<f;i++) out.push(mk(1,alt()));
+  const r=Math.min(sc.r+((rest-sc.r)%2+2)%2*(rest>sc.r?1:0), rest), dd=Math.floor((rest-r)/2);
+  for(let i=0;i<dd;i++) out.push(mk(2,alt()));
+  if(sc.c){ for(let i=0;i<r;i++) out.push(mk(1,'C')); } else for(let i=0;i<r;i++) out.push(mk(1,alt()));
+  return {out,f,r,dd,sim:simula(out,v,opz)};
+}
+function navCapacita(d,v,opz){
+  const sc=navSchema(d), top=Math.floor(5*v.L/(0.5*d))+sc.f+sc.r;
+  for(let n=top;n>=1;n--){ const x=navPile(d,n,sc,0,v,opz); if(x.sim.lung<=v.L+TOLL) return n; }
+  return 0;
+}
+function navCalcola(){
+  const out=$('navRis'); out.innerHTML='';
+  try{
+    const righe=[]; for(const tr of $('navTab').tBodies[0].rows){ const [d,q]=[...tr.querySelectorAll('input')].map(i=>parseFloat(i.value)); if(!d&&!q) continue; if(!(d>0)||!(q>0)) throw new Error('Per ogni riga servono diametro e quantità maggiori di zero.'); righe.push({d:Math.round(d),q:Math.round(q)}); }
+    if(!righe.length) throw new Error('Inserisci almeno un diametro.');
+    const v={nome:VEICOLI.bilico.nome,tipo:'bilico',L:VEICOLI.bilico.L,W:VEICOLI.bilico.W};
+    const opz=Object.assign(leggiOpz(),{fripa:false,forza:null,singDavanti:false,doppieCentrali:false,pesi:false,tutteDoppie:false,soloSingole:false,nCentrali:-1,suggerisci:false,schema:'auto',dispari:true});
+    const Wu=v.W-2*opz.margineLato;
+    const trop=righe.filter(r=>r.d>Wu||r.d>v.L); if(trop.length) throw new Error('Ø '+trop.map(r=>r.d).join(', ')+' mm non entra nel bilico (larghezza utile '+fmt(Wu)+' mm).');
+    const diam=[...new Set(righe.map(r=>r.d))].sort((a,b)=>a-b);
+    const cap={}; diam.forEach(d=>{ cap[d]=navCapacita(d,v,opz); if(cap[d]<1) throw new Error('Con questi giochi non entra neanche una bobina Ø '+d+' mm.'); });
+    const viaggi=[];
+    diam.forEach(d=>{ let rest=righe.filter(r=>r.d===d).reduce((t,r)=>t+r.q,0); const sc=navSchema(d);
+      while(rest>0){ const n=Math.min(rest,cap[d]); const x=navPile(d,n,sc,0,v,opz); viaggi.push({d,n,f:x.f,r:x.r,dd:x.dd,libero:Math.round(v.L-x.sim.lung)}); rest-=n; } });
+    const tot=righe.reduce((t,r)=>t+r.q,0), nV=viaggi.length;
+    let h=`<div class="info" style="font-size:18px"><b>Servono ${nV} ${nV===1?'viaggio':'viaggi'} di bilico</b> per ${tot} bobine${righe.length>1?' ('+righe.map(r=>r.q+' × Ø'+r.d).join(' + ')+')':''}.</div>`;
+    h+=`<table class="cmp" style="margin-top:12px"><thead><tr><th>Viaggio</th><th>Bobine</th><th>Come si carica</th><th>Spazio libero in coda</th></tr></thead><tbody>`;
+    viaggi.forEach((x,i)=>{ h+=`<tr><td><b>${i+1}</b></td><td>${x.n} × Ø${x.d}</td><td>${x.f} ${x.f===1?'singola':'singole'} davanti${x.dd?` + ${x.dd} ${x.dd===1?'doppia':'doppie'}`:''}${x.r?` + ${x.r} ${x.r===1?'singola':'singole'} dietro`:''}</td><td>${x.libero} mm</td></tr>`; });
+    h+=`</tbody></table><p class="note" style="margin:10px 0 0"><b>Capacità di un bilico:</b> ${diam.map(d=>'Ø '+d+' → '+cap[d]+' bobine').join(' · ')}.</p>`;
+    h+=`<p class="note" style="margin:6px 0 0">Regola di carico della navetta (per il peso): diametri fino a 1200 mm → 4 singole davanti, 2 dietro, il resto in doppie; diametri oltre 1200 mm → 1 singola davanti e 1 dietro (al centro), il resto in doppie. Ogni diametro viaggia separato. Si usano i giochi delle impostazioni avanzate.</p>`;
+    if(viaggi.length>1){ const u=viaggi[viaggi.length-1]; if(u.n<cap[u.d]*0.5) h+=`<p class="note" style="margin:6px 0 0">L'ultimo viaggio è poco pieno (${u.n} ${u.n===1?'bobina':'bobine'}): può convenire unirlo a un altro carico.</p>`; }
+    out.innerHTML=h;
+  }catch(e){ out.innerHTML=`<div class="warn">${e.message}</div>`; }
+}
+
 /* avvio */
 Object.entries(VEICOLI).forEach(([k,v])=>{ const o=document.createElement('option'); o.value=k; o.textContent=v.nome; $('veicolo').appendChild(o); });
 $('veicolo').onchange=()=>{ caricaVeicolo($('veicolo').value); applicaFripa(); };
@@ -772,6 +833,9 @@ $('add').onclick=()=>addRiga();
 $('calcola').onclick=calcola;
 $('veicolo').value='bilico'; caricaVeicolo('bilico');
 addRiga(1100,'',40);
+navAddRiga(1400,20);
+$('navAdd').onclick=()=>navAddRiga();
+$('navCalcola').onclick=navCalcola;
 </script>
 </body>
 </html>
