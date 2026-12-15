@@ -1,4 +1,4 @@
-const C='allarme-751fe501',F=['./','index.html','manifest.webmanifest','icona-192.png','icona-512.png'];
+const C='allarme-fee669c0',F=['./','index.html','manifest.webmanifest','icona-192.png','icona-512.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(F)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('allarme-')&&x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
 /* prima la rete, per avere gli aggiornamenti; senza rete la copia salvata */

@@ -103,6 +103,21 @@ body:has(#point:not([hidden])){padding-bottom:45vh}}
       <h2 style="margin-top:16px">Componenti del cliente</h2>
       <div id="totals" class="row"></div>
       <div style="overflow:auto"><table id="list"></table></div>
+      <h2 style="margin-top:20px">Preventivo</h2>
+      <div style="overflow:auto"><table id="quote"><thead><tr><th>Voce</th><th style="width:64px">Q.tà</th><th style="width:96px">Prezzo (€)</th><th>Importo</th><th></th></tr></thead><tbody id="qRows"></tbody></table></div>
+      <button id="qAdd" style="margin-top:8px">+ Altra voce</button>
+      <div class="row" style="align-items:flex-end">
+        <div style="width:90px"><label for="qDisc">Sconto %</label><input id="qDisc" inputmode="decimal"></div>
+        <div style="width:90px"><label for="qVat">IVA %</label><input id="qVat" inputmode="decimal"></div>
+        <div style="width:120px"><label for="qDays">Validità (giorni)</label><input id="qDays" inputmode="numeric"></div>
+      </div>
+      <label for="qNotes">Note e condizioni (pagamento, tempi, garanzia)</label><textarea id="qNotes" rows="2"></textarea>
+      <details id="firmBox" style="margin-top:10px"><summary>I tuoi dati (compaiono in testa al preventivo)</summary>
+        <label for="f_name">Ditta o nome</label><input id="f_name"><label for="f_addr">Indirizzo</label><input id="f_addr">
+        <label for="f_vatid">Partita IVA</label><input id="f_vatid"><label for="f_contact">Telefono ed email</label><input id="f_contact">
+      </details>
+      <div id="qTot" style="text-align:right;margin-top:10px"></div>
+      <button id="bQuote" class="p" style="margin-top:8px">Preventivo per il cliente (PDF)</button>
     </div>
   </section>
 
@@ -651,7 +666,7 @@ function draw(){const f=floor(),s=$('svg');s.setAttribute('viewBox',`0 0 ${f.w} 
 function renderClients(){const q=$('search').value.toLowerCase();
  $('clients').innerHTML=clients.filter(c=>(c.name+' '+c.addr).toLowerCase().includes(q)).sort((a,b)=>a.name.localeCompare(b.name,'it'))
   .map(c=>`<button class="cli ${c===cur?'on':''}" data-id="${esc(c.id)}">${esc(c.name||'Senza nome')}<small>${esc(c.addr)}</small></button>`).join('')}
-function renderList(){const nums=numbers(),all=allPoints(),n={};all.forEach(({p})=>n[p.type]=(n[p.type]||0)+1);
+function renderList(){renderQuote();const nums=numbers(),all=allPoints(),n={};all.forEach(({p})=>n[p.type]=(n[p.type]||0)+1);
  $('totals').innerHTML=Object.keys(n).map(k=>`<span class="row" style="gap:4px"><span class="dot" style="background:${TYPES[k][1]}">${n[k]}</span>${TYPES[k][0]}</span>`).join('')||'<span style="color:var(--mut)">Nessun componente inserito.</span>';
  $('list').innerHTML=all.length?'<thead><tr><th>Sigla</th><th>Componente</th><th>Piano</th><th>Stanza</th><th>Note</th></tr></thead><tbody>'+
   all.map(({p,f,i})=>`<tr data-id="${esc(p.id)}" data-f="${i}" class="${p.id===sel?'sel':''}"><td><b>${nums.get(p.id)}</b></td><td>${TYPES[p.type][0]}${p.model?'<br>'+esc(p.model):''}</td><td>${esc(f.name)}</td><td>${esc(p.room)}${p.height?'<br>h '+esc(p.height):''}</td><td>${esc(p.note)}</td></tr>`).join('')+'</tbody>':''}
@@ -919,11 +934,36 @@ $('bPdf').onclick=async()=>{
 /* ---- preventivo ---- */
 const readStore=(k,d)=>{try{return JSON.parse(localStorage.getItem('progetto-allarme-'+k))||d}catch(e){return d}};
 const writeStore=(k,v)=>{try{localStorage.setItem('progetto-allarme-'+k,JSON.stringify(v))}catch(e){warn(NOSAVE)}};
-let firm=readStore('ditta',{});
+let listino=readStore('listino',{}),firm=readStore('ditta',{});
 const num=v=>{let t=String(v).replace(/[€\s]/g,'');if(t.includes(','))t=t.replace(/\./g,'').replace(',','.');const n=parseFloat(t);return Number.isFinite(n)&&n>=0?n:null};
 const eur=n=>'€ '+n.toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:'always'});
 const dec=n=>n==null?'':String(n).replace('.',',');
 const cents=n=>Math.round((n+1e-9)*100)/100;
+function quote(){return cur.quote||(cur.quote={prices:{},extra:[{d:'Installazione e collaudo',q:1,p:null}],disc:0,vat:22,days:30,notes:''})}
+const priceOf=k=>quote().prices[k]!==undefined?quote().prices[k]:(listino[k]??null);
+function quoteRows(){const n={};allPoints().forEach(({p})=>n[p.type]=(n[p.type]||0)+1);
+ return Object.keys(TYPES).filter(k=>n[k]).map(k=>({k,d:TYPES[k][0],q:n[k],p:priceOf(k)}))}
+function totals(){const q=quote(),lines=quoteRows().concat(q.extra.filter(x=>x.d||x.p!=null));
+ const sub=cents(lines.reduce((s,l)=>s+cents((l.q||0)*(l.p||0)),0)),disc=cents(sub*(q.disc||0)/100),net=cents(sub-disc),vat=cents(net*(q.vat||0)/100);
+ return{lines,sub,disc,net,vat,tot:cents(net+vat),missing:lines.filter(l=>l.p==null).length}}
+function renderTotals(){const q=quote(),t=totals();
+ document.querySelectorAll('#qRows tr').forEach(tr=>{const l=tr.dataset.k?quoteRows().find(r=>r.k===tr.dataset.k):q.extra[+tr.dataset.x];if(l)tr.querySelector('.tl').textContent=l.p==null?'-':eur(cents((l.q||0)*l.p))});
+ $('qTot').innerHTML=`Totale merce e lavori: ${eur(t.sub)}<br>`+(q.disc?`Sconto ${dec(q.disc)}%: - ${eur(t.disc)}<br>`:'')+`Imponibile: ${eur(t.net)}<br>IVA ${dec(q.vat)}%: ${eur(t.vat)}<br><b style="font-size:18px">Totale: ${eur(t.tot)}</b>`+
+  (t.missing?`<br><span style="color:var(--bad)">${t.missing===1?'Manca 1 prezzo':'Mancano '+t.missing+' prezzi'}</span>`:'')}
+function renderQuote(){if(!cur)return;const q=quote();
+ $('qRows').innerHTML=quoteRows().map(r=>`<tr data-k="${r.k}"><td>${r.d}</td><td>${r.q}</td><td><input class="qp" inputmode="decimal" aria-label="Prezzo ${r.d}" value="${esc(dec(r.p))}"></td><td class="tl"></td><td></td></tr>`).join('')+
+  q.extra.map((x,i)=>`<tr data-x="${i}"><td><input class="qd" aria-label="Voce" placeholder="Altra voce" value="${esc(x.d)}"></td><td><input class="qq" inputmode="decimal" aria-label="Quantità" value="${esc(dec(x.q))}"></td><td><input class="qp" inputmode="decimal" aria-label="Prezzo" value="${esc(dec(x.p))}"></td><td class="tl"></td><td><button class="d qr" aria-label="Togli voce">✕</button></td></tr>`).join('');
+ $('qDisc').value=dec(q.disc);$('qVat').value=dec(q.vat);$('qDays').value=q.days;$('qNotes').value=q.notes;renderTotals()}
+$('qRows').oninput=e=>{const tr=e.target.closest('tr'),q=quote(),c=e.target.classList;
+ if(tr.dataset.k){const v=num(e.target.value);q.prices[tr.dataset.k]=v;if(v!=null){listino[tr.dataset.k]=v;writeStore('listino',listino)}}
+ else{const x=q.extra[+tr.dataset.x];if(c.contains('qd'))x.d=e.target.value;else if(c.contains('qq'))x.q=num(e.target.value)||0;else x.p=num(e.target.value)}
+ save();renderTotals()};
+$('qRows').onclick=e=>{if(!e.target.closest('.qr'))return;quote().extra.splice(+e.target.closest('tr').dataset.x,1);save();renderQuote()};
+$('qAdd').onclick=()=>{quote().extra.push({d:'',q:1,p:null});save();renderQuote()};
+[['qDisc','disc'],['qVat','vat'],['qDays','days']].forEach(([id,k])=>$(id).oninput=()=>{let v=num($(id).value)||0;if(k!=='days')v=Math.min(100,v);quote()[k]=v;save();renderTotals()});
+$('qNotes').oninput=()=>{quote().notes=$('qNotes').value;save()};
+const FIRM=['name','addr','vatid','contact'];
+FIRM.forEach(k=>{const el=$('f_'+k);el.value=firm[k]||'';el.oninput=()=>{firm[k]=el.value;writeStore('ditta',firm)}});
 /* ---- logo della ditta ---- */
 function showLogo(){const l=firm.logo;$('logo').hidden=!l;$('bNoLogo').hidden=true;if(l)$('logo').src=l.img;$('bLogo').textContent=l?'Cambia logo':'Carica logo'}
 const okLogo=l=>!!l&&/^data:image\/png;base64,/.test(l.img)&&l.w>0&&l.h>0;
@@ -943,11 +983,45 @@ showLogo();
 /* logo allineato a destra, dentro un riquadro massimo (mm) */
 function pdfLogo(d,right,top,maxW,maxH){const l=firm.logo;if(!l)return;const k=Math.min(maxW/l.w,maxH/l.h);d.addImage(l.img,'PNG',right-l.w*k,top,l.w*k,l.h*k)}
 
+$('bQuote').onclick=async()=>{
+ const t=totals();
+ if(!t.lines.length){await ask('Inserisci almeno un componente o una voce.');return}
+ if(t.missing){await ask('Completa prima tutti i prezzi: scrivi 0 per le voci omaggio.');return}
+ if(!firm.name){$('firmBox').open=true;await ask('Scrivi prima il nome della tua ditta in "I tuoi dati".');return}
+ const q=quote();quoteRows().forEach(r=>q.prices[r.k]=r.p);
+ if(!q.number){const y=new Date().getFullYear(),n=readStore('numero',{});n[y]=(n[y]||0)+1;writeStore('numero',n);q.number=`${n[y]}/${y}`}
+ save();
+ try{const {jsPDF}=window.jspdf,d=new jsPDF({unit:'mm',format:'a4'});let y=18;
+  const text=(s,x,size=10,bold=false,opt)=>{d.setFontSize(size).setFont('helvetica',bold?'bold':'normal');d.text(s,x,y,opt)};
+  const wrap=(s,w,size=10)=>{d.setFontSize(size);return d.splitTextToSize(String(s),w)};
+  const need=h=>{if(y+h>282){d.addPage();y=18}};
+  const block=(s,x,w,size,step)=>{for(const l of wrap(s,w,size)){need(step);text(l,x,size);y+=step}};
+  pdfLogo(d,195,10,55,24);const top=firm.logo?115:180;block(firm.name,15,top,15,7);[firm.addr,firm.vatid&&'P. IVA '+firm.vatid,firm.contact].filter(Boolean).forEach(s=>block(s,15,top,9,4.5));
+  if(firm.logo)y=Math.max(y,36);y+=3;d.setDrawColor(20,87,168).setLineWidth(.6).line(15,y,195,y);y+=9;
+  text(`Preventivo n. ${q.number}`,15,14,true);text(today(),195,10,false,{align:'right'});y+=9;
+  text('Spett.le',120,9);y+=5;[cur.name,cur.addr,cur.tel].filter(Boolean).forEach(s=>block(s,120,75,10,5));y+=5;
+  const head=()=>{d.setFillColor(238,240,243).rect(15,y-4.5,180,7,'F');text('Descrizione',17,9,true);text('Q.tà',127,9,true,{align:'right'});text('Prezzo',160,9,true,{align:'right'});text('Importo',193,9,true,{align:'right'});y+=8};
+  head();
+  for(const l of t.lines){const rows=wrap(l.d,95),h=rows.length*4.5+3;if(y+h>282){d.addPage();y=18;head()}
+   text(rows,17,10);text(dec(l.q),127,10,false,{align:'right'});text(eur(l.p),160,10,false,{align:'right'});text(eur(cents(l.q*l.p)),193,10,false,{align:'right'});
+   y+=h;d.setDrawColor(214).setLineWidth(.2).line(15,y-4.5,195,y-4.5)}
+  need(34);y+=2;
+  const sum=(a,b,bold,size=10)=>{text(a,160,size,bold,{align:'right'});text(b,193,size,bold,{align:'right'});y+=size>10?8:5.5};
+  if(t.disc){sum('Totale',eur(t.sub));sum(`Sconto ${dec(q.disc)}%`,'- '+eur(t.disc))}
+  sum('Imponibile',eur(t.net));sum(`IVA ${dec(q.vat)}%`,eur(t.vat));sum('TOTALE',eur(t.tot),true,13);y+=4;
+  if(q.notes){block('Note e condizioni: '+q.notes,15,180,9,4.5);y+=3}
+  if(q.days){need(6);text(`Preventivo valido ${q.days} giorni dalla data indicata.`,15,9);y+=6}
+  need(24);y+=16;text('Per accettazione (data e firma del cliente)',110,9);y+=10;d.setDrawColor(120).line(110,y,195,y);
+  await saveFile(`Preventivo_${slug(cur.name)}_${q.number.replace('/','-')}.pdf`,d.output('blob'));
+ }catch(e){console.error(e);await ask('Non sono riuscito a creare il preventivo.')}};
+
 /* ---- copia di sicurezza ---- */
 $('bExport').onclick=()=>{if(!clients.length)return ask('Non ci sono ancora clienti da salvare.');
- saveFile(`Copia_clienti_allarme_${new Date().toISOString().slice(0,10)}.json`,new Blob([JSON.stringify({app:'progetto-allarme',clients,ditta:firm})],{type:'application/json'}))};
+ saveFile(`Copia_clienti_allarme_${new Date().toISOString().slice(0,10)}.json`,new Blob([JSON.stringify({app:'progetto-allarme',clients,listino,ditta:firm,numero:readStore('numero',{})})],{type:'application/json'}))};
 $('bImport').onclick=()=>$('fImport').click();
-function valid(c){return c&&typeof c.id==='string'&&typeof c.name==='string'&&Array.isArray(c.floors)&&c.floors.length&&
+const okNum=v=>v===null||(Number.isFinite(v)&&v>=0);
+const okQuote=q=>q===undefined||(q&&typeof q.prices==='object'&&Object.values(q.prices).every(okNum)&&Array.isArray(q.extra)&&q.extra.every(x=>typeof x.d==='string'&&okNum(x.q)&&okNum(x.p))&&[q.disc,q.vat,q.days].every(Number.isFinite)&&typeof q.notes==='string'&&(q.number===undefined||/^\d+\/\d{4}$/.test(q.number)));
+function valid(c){return c&&okQuote(c.quote)&&typeof c.id==='string'&&typeof c.name==='string'&&Array.isArray(c.floors)&&c.floors.length&&
  c.floors.every(f=>+f.w>0&&+f.h>0&&[f.img,f.orig??null].every(v=>v===null||/^data:image\//.test(v))&&
  (f.segs||[]).every(g=>['w','d','f','r'].includes(g.k)&&[g.a,g.b,g.c,g.d].every(Number.isFinite))&&
  (f.labels||[]).every(l=>Number.isFinite(l.x)&&Number.isFinite(l.y)&&typeof l.t==='string')&&(f.hist||[]).length===0&&Array.isArray(f.points)&&
@@ -956,7 +1030,9 @@ $('fImport').onchange=async()=>{const file=$('fImport').files[0];$('fImport').va
  try{const data=JSON.parse(await file.text());data.clients.forEach(c=>c.floors.forEach(f=>delete f.hist));if(data.app!=='progetto-allarme'||!data.clients.every(valid))throw 0;
   const dup=data.clients.filter(c=>clients.some(x=>x.id===c.id)).length;
   if(dup&&!await ask(`${dup} clienti esistono già e verranno sostituiti con quelli della copia. Continuare?`))return;
-  if((!firm.logo||firm.logo.img===LOGO_BASE.img)&&okLogo(data.ditta?.logo)){firm.logo=data.ditta.logo}writeStore('ditta',firm);showLogo();
+  for(const [k,v] of Object.entries(data.listino||{}))if(Object.hasOwn(TYPES,k)&&Number.isFinite(v)&&listino[k]===undefined)listino[k]=v;writeStore('listino',listino);
+  FIRM.forEach(k=>{if(!firm[k]&&typeof data.ditta?.[k]==='string'){firm[k]=data.ditta[k];$('f_'+k).value=firm[k]}});if((!firm.logo||firm.logo.img===LOGO_BASE.img)&&okLogo(data.ditta?.logo)){firm.logo=data.ditta.logo}writeStore('ditta',firm);showLogo();
+  const nums=readStore('numero',{});for(const [y,n] of Object.entries(data.numero||{}))if(Number.isInteger(n))nums[y]=Math.max(nums[y]||0,n);writeStore('numero',nums);
   flush();for(const c of data.clients){clients=clients.filter(x=>x.id!==c.id);clients.push(c);put(c)}
   cur=null;render();await ask(`Ripristinati ${data.clients.length} clienti.`)}
  catch(e){await ask('Questo file non è una copia di sicurezza valida.')}};
