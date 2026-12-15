@@ -127,6 +127,7 @@ body:has(#point:not([hidden])){padding-bottom:45vh}}
       <label for="pHeight">Altezza di montaggio</label><input id="pHeight" placeholder="es. 2,20 m">
       <label for="pModel">Marca / modello</label><input id="pModel">
       <label for="pNote">Note per chi installa</label><textarea id="pNote" rows="3"></textarea>
+      <div id="beam" hidden><button id="bAlign" style="margin-top:8px">Parallelo al muro più vicino</button><div class="hintline" style="font-size:13px;color:var(--mut);margin-top:6px">Disegno rappresentativo. Regola la direzione con il cursore.</div></div>
       <div id="cone">
         <label for="pDir">Direzione</label><input id="pDir" type="range" min="0" max="359">
         <label for="pAng">Apertura</label><input id="pAng" type="range" min="20" max="180">
@@ -599,7 +600,9 @@ const TYPES={
  RV:['Sensore rottura vetro','#00796b','RV'],SI:['Sirena interna','#b3261e','SI'],
  SE:['Sirena esterna','#7f1d1d','SE'],TV:['Telecamera','#263238','TV'],
  FU:['Rilevatore fumo','#6d4c41','FU'],AL:['Sensore allagamento','#0277bd','AL'],
- PA:['Pulsante antipanico','#ad1457','PA']};
+ PA:['Pulsante antipanico','#ad1457','PA'],
+ TA:['Tenda 1x12','#0d9488','TA'],TB:['Tenda 2x12','#9333ea','TB']};
+const BEAM={TA:[0],TB:[0,180]},BEAM_M=12;
 const CONE={IR:[90,18],TV:[80,25]};
 const $=id=>document.getElementById(id);
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -641,6 +644,14 @@ const radius=(f,c)=>Math.max(f.w,f.h)*0.017*(c.size||1);
 function coneD(p,f){const L=p.len/100*Math.max(f.w,f.h),a=(p.dir-p.ang/2)*Math.PI/180,b=(p.dir+p.ang/2)*Math.PI/180;
  return `M${p.x} ${p.y}L${p.x+L*Math.cos(a)} ${p.y+L*Math.sin(a)}A${L} ${L} 0 ${p.ang>180?1:0} 1 ${p.x+L*Math.cos(b)} ${p.y+L*Math.sin(b)}Z`}
 const unit=f=>Math.max(f.w,f.h)/1200;
+const perM=f=>f.w/24; /* disegno solo rappresentativo: il fascio occupa circa meta' della pianta */
+function beamSvg(p,f,r){const k=perM(f),L=BEAM_M*k,col=TYPES[p.type][1];let o='';
+ for(const off of BEAM[p.type]){const a=(p.dir+off)*Math.PI/180,x2=p.x+L*Math.cos(a),y2=p.y+L*Math.sin(a),nx=-Math.sin(a)*r*.7,ny=Math.cos(a)*r*.7;
+  o+=`<g data-cone="${esc(p.id)}" pointer-events="none"><path d="M${p.x} ${p.y}L${x2} ${y2}" stroke="${col}" stroke-opacity=".18" stroke-width="${.45*k}" fill="none"/>`+
+   `<path d="M${p.x} ${p.y}L${x2} ${y2}" stroke="${col}" stroke-opacity=".85" stroke-width="${r*.22}" stroke-dasharray="${r*.7} ${r*.45}" fill="none"/>`+
+   `<path d="M${x2-nx} ${y2-ny}L${x2+nx} ${y2+ny}" stroke="${col}" stroke-width="${r*.22}"/>`+
+   `</g>`}
+ return o}
 function segSvg(g,i,u){const L=(col,w)=>`<path d="M${g.a} ${g.b}L${g.c} ${g.d}" stroke="${col}" stroke-width="${w*u}" stroke-linecap="${g.k==='w'?'square':'butt'}" fill="none"/>`;
  let s=g.k==='w'?L('#2b2f36',10):g.k==='d'?L('#fff',14)+L('#b7791f',7):L('#fff',14)+L('#2f7fc4',9)+L('#fff',3);
  return `<g data-seg="${i}">${s}<path d="M${g.a} ${g.b}L${g.c} ${g.d}" stroke="transparent" stroke-width="${28*u}"/></g>`}
@@ -653,6 +664,7 @@ function svgBody(f,c,nums,selected,editing){
  if(editing&&start&&start.wall){const g=start.wall;s+=`<path d="M${g.a} ${g.b}L${g.c} ${g.d}" stroke="#1457a8" stroke-width="${10*u}" fill="none"/>`}
  if(editing&&start)s+=`<circle cx="${start.x}" cy="${start.y}" r="${9*u}" fill="#1457a8"/>`;
  for(const p of f.points)if(CONE[p.type])s+=`<path data-cone="${esc(p.id)}" d="${coneD(p,f)}" fill="${TYPES[p.type][1]}" fill-opacity=".14" stroke="${TYPES[p.type][1]}" stroke-opacity=".5" stroke-width="${r*.08}" pointer-events="none"/>`;
+ for(const p of f.points)if(BEAM[p.type])s+=beamSvg(p,f,r);
  for(const p of f.points){const t=TYPES[p.type];s+=`<g class="mk" data-id="${esc(p.id)}" transform="translate(${p.x} ${p.y})">`+
   (p.id===selected?`<circle r="${r*1.45}" fill="none" stroke="#111" stroke-width="${r*.15}" stroke-dasharray="${r*.4}"/>`:'')+
   `<circle r="${r}" fill="${t[1]}" stroke="#fff" stroke-width="${r*.14}"/><text text-anchor="middle" dy=".35em" font-family="sans-serif" font-weight="700" font-size="${r*.8}" fill="#fff">${esc(nums.get(p.id))}</text></g>`}
@@ -672,7 +684,9 @@ function renderList(){renderQuote();const nums=numbers(),all=allPoints(),n={};al
 function renderPoint(){const p=point();$('point').hidden=!p;if(!p)return;
  $('pTitle').textContent=numbers().get(p.id)+' · '+TYPES[p.type][0];
  $('pRoom').value=p.room;$('pHeight').value=p.height;$('pModel').value=p.model;$('pNote').value=p.note;
- $('cone').hidden=!CONE[p.type];if(CONE[p.type]){$('pDir').value=p.dir;$('pAng').value=p.ang;$('pLen').value=p.len}}
+ const bm=!!BEAM[p.type];$('beam').hidden=!bm;$('cone').hidden=!CONE[p.type]&&!bm;
+ if(CONE[p.type]||bm){$('pDir').value=((p.dir%360)+360)%360;$('pAng').value=p.ang;$('pLen').value=p.len}
+ for(const id of ['pAng','pLen']){$(id).style.display=bm?'none':'';$(id).previousElementSibling.style.display=bm?'none':''}}
 const HINT={_j:'Raccorda muri: tocca il primo muro e poi il secondo. Si allungano o si accorciano fino a unirsi.',_del:'Tocca ciò che vuoi eliminare: componente, muro, porta, finestra o nome. Ritocca il pulsante rosso per smettere.',_r:'Tocca due angoli opposti del rettangolo di foto da cancellare.',_w:'Muro: tocca il punto di partenza, poi quello di arrivo. Si prosegue dall\'ultimo punto; ritocca lo stesso punto per staccare.',
  _d:'Porta: tocca i due estremi. Segue da sola la linea del muro.',_f:'Finestra: tocca i due estremi. Segue da sola la linea del muro.',_s:'Tocca il centro della stanza per scriverne il nome.'};
 function renderHint(){$('tools').querySelectorAll('[data-t]').forEach(b=>b.classList.toggle('on',b.dataset.t===tool));
@@ -705,6 +719,9 @@ function joinWalls(f,g,h){
 
 /* porte e finestre seguono la linea del muro */
 function onLine(w,p){const dx=w.c-w.a,dy=w.d-w.b,t=((p.x-w.a)*dx+(p.y-w.b)*dy)/(dx*dx+dy*dy||1);return{x:w.a+dx*t,y:w.b+dy*t}}
+function alignBeam(p,f){const w=nearWall(f,p);if(!w)return;let a=Math.atan2(w.d-w.b,w.c-w.a)*180/Math.PI;a=((a%360)+360)%360;
+ if(BEAM[p.type].length===1){const L=BEAM_M*perM(f),ok=d=>{const x=p.x+L*Math.cos(d*Math.PI/180),y=p.y+L*Math.sin(d*Math.PI/180);return Math.min(x,f.w-x,y,f.h-y)};if(ok((a+180)%360)>ok(a))a=(a+180)%360}
+ p.dir=Math.round(a)%360}
 function nearWall(f,p){let best=null,min=30*unit(f);
  for(const w of f.segs||[]){if(w.k!=='w')continue;const dx=w.c-w.a,dy=w.d-w.b,t=Math.max(0,Math.min(1,((p.x-w.a)*dx+(p.y-w.b)*dy)/(dx*dx+dy*dy||1))),d=Math.hypot(p.x-w.a-dx*t,p.y-w.b-dy*t);if(d<min){min=d;best=w}}
  return best}
@@ -744,10 +761,12 @@ $('svg').addEventListener('pointerdown',e=>{const g=e.target.closest('.mk');down
  if(g&&!(tool&&tool[0]==='_')){e.preventDefault();sel=g.dataset.id;drag={moved:false};try{$('svg').setPointerCapture(e.pointerId)}catch(_){}draw();renderPoint();renderList()}});
 $('svg').addEventListener('touchstart',e=>{if(e.target.closest('.mk'))e.preventDefault()},{passive:false});
 $('svg').addEventListener('pointermove',e=>{if(!drag)return;if(!drag.moved&&Math.hypot(e.clientX-down.x,e.clientY-down.y)<5)return;drag.moved=true;Object.assign(point(),pos(e));draw()});
-$('svg').addEventListener('pointerup',e=>{if(drag){if(drag.moved)save();drag=null}
+$('svg').addEventListener('pointerup',async e=>{if(drag){if(drag.moved)save();drag=null}
  else if(down&&tool&&tool[0]==='_'){if(Math.hypot(e.clientX-down.x,e.clientY-down.y)<10)drawAt(e,down.el)}
  else if(down&&!down.g&&tool&&Math.hypot(e.clientX-down.x,e.clientY-down.y)<8){
-  const c=CONE[tool];const p={id:uid(),type:tool,...pos(e),room:'',height:'',model:'',note:'',dir:45,ang:c?c[0]:0,len:c?c[1]:0};
+  const c=CONE[tool],P=pos(e),f=floor();
+  const p={id:uid(),type:tool,...P,room:'',height:'',model:'',note:'',dir:BEAM[tool]?0:45,ang:c?c[0]:0,len:c?c[1]:0};
+  if(BEAM[tool])alignBeam(p,f);
   floor().points.push(p);sel=p.id;save();draw();renderList();renderPoint()}
  else if(down&&!down.g&&sel){sel=null;draw();renderList();renderPoint()}down=null});
 $('svg').addEventListener('pointercancel',()=>{if(drag&&drag.moved)save();drag=null;down=null});
@@ -784,6 +803,7 @@ $('list').onclick=e=>{const r=e.target.closest('tbody tr');if(!r)return;fi=+r.da
 $('floor').onchange=()=>{fi=+$('floor').value;sel=null;start=null;render()};
 $('bBase').onclick=()=>{const i=cur.floors.findIndex(f=>f.name==='Piano interrato');if(i>=0){fi=i}else{cur.floors.push(blankFloor('Piano interrato'));fi=cur.floors.length-1}sel=null;start=null;save();render()};
 $('bFloor').onclick=async()=>{const n=await ask('Nome del nuovo piano','Primo piano');if(!n)return;cur.floors.push(blankFloor(n));fi=cur.floors.length-1;sel=null;start=null;save();render()};
+$('bAlign').onclick=()=>{const p=point();if(!p)return;if(!nearWall(floor(),p)){ask('Non ci sono muri vicino a questo sensore. Avvicinalo a un muro o regola la direzione a mano.');return}alignBeam(p,floor());save();draw();renderPoint()};
 $('bRen').onclick=async()=>{const n=await ask('Nome del piano',floor().name);if(!n)return;floor().name=n;save();render()};
 $('bDelFloor').onclick=async()=>{if(!await ask(`Eliminare "${floor().name}" e i suoi componenti?`))return;cur.floors.splice(fi,1);fi=0;sel=null;start=null;save();render()};
 $('zIn').onclick=()=>{zoom=Math.min(4,zoom+.5);draw()};$('zOut').onclick=()=>{zoom=Math.max(1,zoom-.5);draw()};
