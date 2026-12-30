@@ -203,6 +203,46 @@
   .remove-btn{ background:none; border:1px solid var(--line); color:var(--ink-dim); border-radius:6px; padding:5px 8px; font-size:10px; cursor:pointer; font-family:'IBM Plex Mono'; }
   .remove-btn:hover{ border-color:var(--red); color:var(--red); }
 
+
+  /* ===== ETICHETTE QR ===== */
+  .qr-sheet{ display:grid; grid-template-columns:95mm 95mm; width:190mm; }
+  .qr-label{
+    box-sizing:border-box; width:95mm; height:68mm; border:0.3mm dashed #777; padding:4mm;
+    display:flex; gap:4mm; align-items:center; background:#fff; color:#111;
+    font-family:Arial, Helvetica, sans-serif; break-inside:avoid; page-break-inside:avoid;
+  }
+  .qr-box{ width:36mm; height:36mm; flex:0 0 36mm; padding:1.5mm; background:#fff; box-sizing:border-box; }
+  .qr-box svg{ width:100%; height:100%; display:block; }
+  .qr-info{ flex:1; min-width:0; }
+  .qr-head{ font-size:7pt; letter-spacing:0.4pt; color:#555; font-weight:700; }
+  .qr-sub{ font-size:7.5pt; color:#555; margin-top:2mm; }
+  .qr-stand{ font-size:21pt; font-weight:800; line-height:1.05; word-break:break-all; }
+  .qr-line{ font-size:9.5pt; margin-top:1.6mm; }
+  .qr-line.small{ font-size:7.5pt; color:#444; }
+  .qr-warn{ margin-top:2mm; font-size:8pt; font-weight:800; border:0.4mm solid #000; padding:1mm 2mm; display:inline-block; }
+  #view-qr .grid > div{ min-width:0; }
+  .qr-preview{ margin-top:12px; overflow:hidden; border-radius:8px; }
+  .qr-preview .qr-label{ border:1px solid var(--line); border-radius:8px; }
+  .qr-msg{ margin-top:10px; font-size:12px; line-height:1.4; border-radius:8px; padding:9px 11px; display:none; }
+  .qr-msg.ok{ display:block; background:rgba(76,175,125,0.12); border:1px solid rgba(76,175,125,0.4); color:var(--green); }
+  .qr-msg.err{ display:block; background:rgba(226,96,79,0.12); border:1px solid rgba(226,96,79,0.4); color:var(--red); }
+  .qr-msg.warn{ display:block; background:rgba(242,169,59,0.12); border:1px solid rgba(242,169,59,0.4); color:var(--amber); }
+  .qr-scanbtn{ width:100%; padding:12px; margin-bottom:10px; background:var(--panel-2); border:1px solid var(--amber); color:var(--amber);
+    border-radius:8px; font-family:'Space Grotesk'; font-weight:700; font-size:13px; cursor:pointer; }
+  .qr-scanbtn:hover{ background:var(--amber); color:#1a1206; }
+  .qr-found{ background:var(--panel-2); border:1px solid var(--line); border-radius:9px; padding:12px; margin-top:10px; font-size:13px; line-height:1.55; }
+  .qr-found b{ color:var(--amber); }
+  #qrScanOverlay{ display:none; position:fixed; inset:0; background:#000; z-index:9999; }
+  #qrScanOverlay video{ width:100%; height:100%; object-fit:cover; }
+  #qrScanOverlay .frame{ position:absolute; top:50%; left:50%; width:62vmin; height:62vmin; transform:translate(-50%,-50%);
+    border:3px solid var(--amber); border-radius:16px; box-shadow:0 0 0 100vmax rgba(0,0,0,0.45); }
+  #qrScanOverlay .hint{ position:absolute; top:22px; left:0; right:0; text-align:center; color:#fff; font-family:'Space Grotesk'; font-weight:600; font-size:15px; padding:0 20px; }
+  #qrScanOverlay button{ position:absolute; bottom:34px; left:50%; transform:translateX(-50%); padding:13px 34px; border-radius:30px;
+    border:none; background:#fff; color:#111; font-family:'Space Grotesk'; font-weight:700; font-size:14px; cursor:pointer; }
+  @media print{ body.qr-printing .wrap{ display:none !important; } body.qr-printing #printReport{ position:static !important; } }
+  #printReport.labels-mode{ padding:0 !important; }
+  #printReport.labels-mode h1, #printReport.labels-mode .sub{ display:none; }
+
   #printReport{ display:none; }
   @media print{
     body *{ visibility:hidden; }
@@ -237,6 +277,7 @@
     <button class="tab-btn" data-tab="dashboard">Dashboard</button>
     <button class="tab-btn" data-tab="segnala">Segnalazioni</button>
     <button class="tab-btn" data-tab="magazzino">Arrivi/Partenze</button>
+    <button class="tab-btn" data-tab="qr">Etichette QR</button>
     <button class="tab-btn" data-tab="muletti">Fine missione muletto</button>
     <button class="tab-btn" data-tab="planner">Planner coordinatore</button>
     <button class="tab-btn" data-tab="turni">Turni &amp; ore</button>
@@ -644,6 +685,106 @@
     </div>
   </div>
 
+
+  <!-- TAB 9: ETICHETTE QR (fornitore → ricevimento → cliente) -->
+  <div class="view" id="view-qr">
+    <div class="kpis">
+      <div class="kpi amber"><div class="num" id="qrKpiRic">0</div><div class="lbl2">Ricevimenti oggi</div></div>
+      <div class="kpi blue"><div class="num" id="qrKpiColli">0</div><div class="lbl2">Colli ricevuti oggi</div></div>
+      <div class="kpi red"><div class="num" id="qrKpiDa">0</div><div class="lbl2">Da consegnare (totale)</div></div>
+      <div class="kpi green"><div class="num" id="qrKpiCons">0</div><div class="lbl2">Consegnati oggi</div></div>
+    </div>
+
+    <div class="grid">
+      <div>
+        <!-- RICEVIMENTO -->
+        <div class="panel">
+          <h2 class="section-title"><span class="lbl">Ricevimento merce</span></h2>
+          <button class="qr-scanbtn" id="qrRScanBtn">📷 SCANSIONA QR DEL FORNITORE</button>
+          <label class="field-label">Oppure incolla / spara il codice (lettore QR USB)</label>
+          <input type="text" id="qrRCode" placeholder="VIP-IN-12-5-3" autocomplete="off">
+          <div class="row2">
+            <div><label class="field-label">Stand</label><input type="text" id="qrRStand" inputmode="text" placeholder="es. 12"></div>
+            <div><label class="field-label">Fornitore</label><input type="text" id="qrRForn" inputmode="text" placeholder="es. 5"></div>
+          </div>
+          <div class="row2">
+            <div><label class="field-label">Colli dichiarati</label><input type="text" id="qrRDich" inputmode="numeric" placeholder="—"></div>
+            <div><label class="field-label">Colli ricevuti</label><input type="text" id="qrRRic" inputmode="numeric" placeholder="es. 3"></div>
+          </div>
+          <div class="qr-msg" id="qrRDiff"></div>
+          <label class="field-label">Stato merce</label>
+          <div class="toggle-row">
+            <div class="toggle-btn ok selected" id="qrBtnOk">Integra</div>
+            <div class="toggle-btn problem" id="qrBtnProb">Problema riscontrato</div>
+          </div>
+          <label class="field-label">Note</label>
+          <input type="text" id="qrRNote" placeholder="Danni, mancanze... (opzionale)">
+          <label class="field-label">Etichette cliente da stampare</label>
+          <select id="qrRMode"><option value="collo">Una per ogni collo ricevuto</option><option value="una">Una sola per tutta la consegna</option></select>
+          <button class="primary-btn" id="qrRSubmit">REGISTRA E STAMPA ETICHETTA CLIENTE</button>
+          <div class="qr-msg" id="qrRMsg"></div>
+        </div>
+
+        <!-- CONSEGNA ALLO STAND -->
+        <div class="panel">
+          <h2 class="section-title"><span class="lbl">Consegna allo stand</span></h2>
+          <button class="qr-scanbtn" id="qrDScanBtn">📷 SCANSIONA ETICHETTA CLIENTE</button>
+          <label class="field-label">Oppure incolla / spara il codice</label>
+          <input type="text" id="qrDCode" placeholder="VIP-OUT-12-5-3-..." autocomplete="off">
+          <div id="qrDFound"></div>
+          <label class="field-label">Ritirato da (opzionale)</label>
+          <input type="text" id="qrDRitirato" placeholder="Nome di chi ritira allo stand">
+          <button class="primary-btn green-btn" id="qrDConfirm" disabled>CONFERMA CONSEGNA ALLO STAND</button>
+          <div class="qr-msg" id="qrDMsg"></div>
+        </div>
+      </div>
+
+      <div>
+        <!-- ETICHETTA FORNITORE -->
+        <div class="panel">
+          <h2 class="section-title"><span class="lbl">Etichetta fornitore</span></h2>
+          <p style="font-size:12px; color:var(--ink-dim); margin:0 0 6px;">Da stampare e inviare al fornitore: il QR contiene stand, fornitore e numero colli.</p>
+          <div class="row2">
+            <div><label class="field-label">Stand (cliente)</label><input type="text" id="qrFStand" placeholder="es. 12"></div>
+            <div><label class="field-label">N. fornitore</label><input type="text" id="qrFForn" placeholder="es. 5"></div>
+          </div>
+          <div class="row2">
+            <div><label class="field-label">N. colli</label><input type="text" id="qrFColli" inputmode="numeric" placeholder="es. 3"></div>
+            <div><label class="field-label">Etichette</label>
+              <select id="qrFMode"><option value="collo">Una per collo</option><option value="una">Una sola</option></select></div>
+          </div>
+          <div class="qr-preview" id="qrFPreview"></div>
+          <div class="qr-msg" id="qrFMsg"></div>
+          <button class="primary-btn" id="qrFPrint" disabled>STAMPA ETICHETTE FORNITORE (A4)</button>
+        </div>
+
+        <!-- REGISTRO -->
+        <div class="panel">
+          <h2 class="section-title"><span class="lbl">Registro ricevimenti</span></h2>
+          <div class="filters" id="qrFilters">
+            <button class="filter-btn active" data-f="Tutti">Tutti</button>
+            <button class="filter-btn" data-f="Da consegnare">Da consegnare</button>
+            <button class="filter-btn" data-f="Consegnati">Consegnati</button>
+          </div>
+          <div style="overflow-x:auto;">
+            <table><thead><tr><th>Data</th><th>Stand</th><th>Forn.</th><th>Colli</th><th>Merce</th><th>Consegna</th><th></th></tr></thead>
+            <tbody id="qrLogBody"><tr><td colspan="7" class="empty-hint">Nessun ricevimento registrato.</td></tr></tbody></table>
+          </div>
+          <div class="qr-msg" id="qrLogErr"></div>
+          <button class="print-btn" id="qrPrintLog">STAMPA REGISTRO</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="qrScanOverlay">
+    <video id="qrVideo" playsinline muted></video>
+    <div class="frame"></div>
+    <div class="hint" id="qrScanHint">Inquadra il QR code</div>
+    <button id="qrScanCancel">ANNULLA</button>
+  </div>
+  <canvas id="qrCanvas" style="display:none;"></canvas>
+
 </div>
 
 <div id="printReport">
@@ -652,6 +793,8 @@
   <div id="printBody2"></div>
 </div>
 
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script type="module">
 // ============ FIREBASE (sync turni/presenze in tempo reale) ============
@@ -1383,6 +1526,357 @@ onSnapshot(planCol, (snap)=>{
   planTurniState = newPlanState;
   if(coordUnlocked) renderPlanTurniTable();
 });
+
+
+// ============ TAB 9: ETICHETTE QR (fornitore → ricevimento → cliente) ============
+// Formato dei codici (solo lettere e numeri, separati da trattino):
+//   etichetta fornitore:  VIP-IN-<stand>-<fornitore>-<colli>
+//   etichetta cliente:    VIP-OUT-<stand>-<fornitore>-<colli>-<id registrazione>
+const qrCol = collection(db, "ricevimenti_qr");
+let qrRecords = [];
+let qrFilter = 'Tutti';
+let qrDeliv = null;
+let qrStream = null, qrRAF = null, qrScanCb = null, qrScanTries = 0;
+
+function qrClean(v){ return String(v == null ? '' : v).toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+function qrEsc(v){ const d = document.createElement('div'); d.textContent = String(v == null ? '' : v); return d.innerHTML; }
+function qrInt(v){ const n = parseInt(String(v).replace(/\D/g, ''), 10); return isNaN(n) ? 0 : n; }
+function qrFmt(ts){
+  if(!ts) return '—';
+  const d = ts.toDate ? ts.toDate() : new Date(ts);
+  return d.toLocaleDateString('it-IT', {day:'2-digit', month:'2-digit'}) + ' ' + d.toLocaleTimeString('it-IT', {hour:'2-digit', minute:'2-digit'});
+}
+function qrIsToday(ts){
+  if(!ts) return false;
+  const d = ts.toDate ? ts.toDate() : new Date(ts);
+  return d.toDateString() === new Date().toDateString();
+}
+function qrMsg(id, type, text){
+  const el = document.getElementById(id);
+  el.className = 'qr-msg' + (type ? ' ' + type : '');
+  el.textContent = text || '';
+}
+function makeQrSvg(text){
+  const q = qrcode(0, 'M'); q.addData(text); q.make();
+  return q.createSvgTag({ cellSize:4, margin:0, scalable:true });
+}
+function qrCodeIn(stand, forn, colli){ return ['VIP','IN',qrClean(stand),qrClean(forn),colli].join('-'); }
+function qrCodeOut(stand, forn, colli, id){ return ['VIP','OUT',qrClean(stand),qrClean(forn),colli,id].join('-'); }
+function qrParse(raw){
+  const p = String(raw || '').trim().toUpperCase().split('-');
+  if(p[0] !== 'VIP') return null;
+  if(p[1] === 'IN' && p.length === 5 && p[2] && p[3]){
+    return { dir:'IN', stand:p[2], forn:p[3], colli:qrInt(p[4]) };
+  }
+  if(p[1] === 'OUT' && p.length === 6 && p[2] && p[3] && p[5]){
+    // l'id di Firestore è sensibile alle maiuscole: lo riprendo dal testo originale
+    const orig = String(raw).trim().split('-');
+    return { dir:'OUT', stand:p[2], forn:p[3], colli:qrInt(p[4]), id:orig[5] };
+  }
+  return null;
+}
+
+// ---- etichette ----
+function qrLabelHTML(o){
+  const isF = o.tipo === 'forn';
+  return `<div class="qr-label">
+    <div class="qr-box">${makeQrSvg(o.code)}</div>
+    <div class="qr-info">
+      <div class="qr-head">VIPING · ${isF ? 'ETICHETTA FORNITORE' : 'ETICHETTA CLIENTE'}</div>
+      <div class="qr-sub">${isF ? 'Consegnare a' : 'Destinazione'}</div>
+      <div class="qr-stand">STAND ${qrEsc(o.stand)}</div>
+      <div class="qr-line">Fornitore <b>${qrEsc(o.forn)}</b></div>
+      <div class="qr-line">Colli <b>${o.colli}</b>${o.tot > 1 ? ` · collo <b>${o.idx}/${o.tot}</b>` : ''}</div>
+      ${o.extra ? `<div class="qr-line small">${qrEsc(o.extra)}</div>` : ''}
+      ${o.warn ? `<div class="qr-warn">${qrEsc(o.warn)}</div>` : ''}
+    </div>
+  </div>`;
+}
+function qrLabelList(o, mode){
+  const tot = (mode === 'collo') ? Math.max(1, o.colli) : 1;
+  const out = [];
+  for(let i = 1; i <= tot; i++) out.push(qrLabelHTML(Object.assign({}, o, { idx:i, tot })));
+  return out;
+}
+function qrResetPrintMode(){
+  const pr = document.getElementById('printReport');
+  pr.classList.remove('labels-mode');
+  document.body.classList.remove('qr-printing');
+  const st = document.getElementById('qrPageStyle'); if(st) st.remove();
+}
+function qrPrintLabels(list){
+  qrResetPrintMode();
+  const pr = document.getElementById('printReport');
+  pr.classList.add('labels-mode');
+  document.body.classList.add('qr-printing');
+  document.getElementById('printBody2').innerHTML = `<div class="qr-sheet">${list.join('')}</div>`;
+  const st = document.createElement('style');
+  st.id = 'qrPageStyle'; st.textContent = '@page{ size:A4 portrait; margin:10mm; }';
+  document.head.appendChild(st);
+  window.addEventListener('afterprint', qrResetPrintMode, { once:true });
+  window.print();
+}
+document.querySelectorAll('.tab-btn').forEach(b => b.addEventListener('click', qrResetPrintMode));
+
+// ---- etichetta fornitore (anteprima dal vivo) ----
+function qrSupplierData(){
+  const stand = qrClean(document.getElementById('qrFStand').value);
+  const forn  = qrClean(document.getElementById('qrFForn').value);
+  const colli = qrInt(document.getElementById('qrFColli').value);
+  return { stand, forn, colli, ok: !!(stand && forn && colli > 0) };
+}
+function qrRenderSupplierPreview(){
+  const d = qrSupplierData();
+  const box = document.getElementById('qrFPreview');
+  const btn = document.getElementById('qrFPrint');
+  if(!d.ok){
+    box.innerHTML = '<div class="empty-hint">Compila stand, fornitore e colli per vedere l\'etichetta.</div>';
+    btn.disabled = true; qrMsg('qrFMsg', '', ''); return;
+  }
+  const mode = document.getElementById('qrFMode').value;
+  const list = qrLabelList({ tipo:'forn', stand:d.stand, forn:d.forn, colli:d.colli, code:qrCodeIn(d.stand, d.forn, d.colli), extra:'Lucca Comics · Deposito Via Filzi' }, mode);
+  box.innerHTML = list[0];
+  const lab = box.firstElementChild;
+  lab.style.zoom = Math.min(1, (box.clientWidth || 360) / lab.offsetWidth);
+  btn.disabled = false;
+  qrMsg('qrFMsg', '', '');
+  const pages = Math.ceil(list.length / 8);
+  btn.textContent = `STAMPA ${list.length} ETICHETT${list.length === 1 ? 'A' : 'E'} FORNITORE (A4, ${pages} foglio${pages === 1 ? '' : 'i'})`;
+}
+['qrFStand','qrFForn','qrFColli'].forEach(id => document.getElementById(id).addEventListener('input', qrRenderSupplierPreview));
+document.getElementById('qrFMode').addEventListener('change', qrRenderSupplierPreview);
+document.getElementById('qrFPrint').addEventListener('click', ()=>{
+  const d = qrSupplierData(); if(!d.ok) return;
+  const mode = document.getElementById('qrFMode').value;
+  qrPrintLabels(qrLabelList({ tipo:'forn', stand:d.stand, forn:d.forn, colli:d.colli, code:qrCodeIn(d.stand, d.forn, d.colli), extra:'Lucca Comics · Deposito Via Filzi' }, mode));
+});
+qrRenderSupplierPreview();
+
+// ---- scanner camera (jsQR) ----
+function qrStopScan(){
+  if(qrRAF) cancelAnimationFrame(qrRAF); qrRAF = null;
+  if(qrStream){ qrStream.getTracks().forEach(t => t.stop()); qrStream = null; }
+  document.getElementById('qrScanOverlay').style.display = 'none';
+  const v = document.getElementById('qrVideo'); v.srcObject = null;
+}
+async function qrStartScan(hint, cb, errId){
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    qrMsg(errId, 'err', 'Camera non disponibile su questo browser. Usa il campo codice o compila a mano.'); return;
+  }
+  try{
+    qrStream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:{ ideal:'environment' } }, audio:false });
+  }catch(e){
+    qrMsg(errId, 'err', 'Non riesco ad aprire la camera (permesso negato?). Usa il campo codice o compila a mano.'); return;
+  }
+  qrScanCb = cb; qrScanTries = 0;
+  document.getElementById('qrScanHint').textContent = hint;
+  const ov = document.getElementById('qrScanOverlay'); ov.style.display = 'block';
+  const v = document.getElementById('qrVideo'); v.srcObject = qrStream; v.play().catch(()=>{});
+  const cv = document.getElementById('qrCanvas'); const ctx = cv.getContext('2d', { willReadFrequently:true });
+  const tick = ()=>{
+    if(!qrStream) return;
+    if(v.readyState === v.HAVE_ENOUGH_DATA && v.videoWidth){
+      const sc = Math.min(1, 720 / v.videoWidth);
+      cv.width = Math.round(v.videoWidth * sc); cv.height = Math.round(v.videoHeight * sc);
+      ctx.drawImage(v, 0, 0, cv.width, cv.height);
+      const img = ctx.getImageData(0, 0, cv.width, cv.height);
+      const res = jsQR(img.data, cv.width, cv.height, { inversionAttempts:'dontInvert' });
+      if(res && res.data){
+        const p = qrParse(res.data);
+        if(p){ const cbk = qrScanCb; qrStopScan(); cbk(p); return; }
+        document.getElementById('qrScanHint').textContent = 'QR non riconosciuto: non è un codice Viping';
+      }
+    }
+    qrRAF = requestAnimationFrame(tick);
+  };
+  qrRAF = requestAnimationFrame(tick);
+}
+document.getElementById('qrScanCancel').addEventListener('click', qrStopScan);
+
+// ---- ricevimento ----
+let qrStatoProblema = false;
+document.getElementById('qrBtnOk').addEventListener('click', ()=>{
+  qrStatoProblema = false;
+  document.getElementById('qrBtnOk').classList.add('selected'); document.getElementById('qrBtnProb').classList.remove('selected');
+});
+document.getElementById('qrBtnProb').addEventListener('click', ()=>{
+  qrStatoProblema = true;
+  document.getElementById('qrBtnProb').classList.add('selected'); document.getElementById('qrBtnOk').classList.remove('selected');
+});
+function qrCheckDiff(){
+  const dich = qrInt(document.getElementById('qrRDich').value), ric = qrInt(document.getElementById('qrRRic').value);
+  if(dich && ric && dich !== ric) qrMsg('qrRDiff', 'warn', `Attenzione: dichiarati ${dich} colli, ricevuti ${ric}. Se manca merce, segnalo come problema.`);
+  else qrMsg('qrRDiff', '', '');
+}
+['qrRDich','qrRRic'].forEach(id => document.getElementById(id).addEventListener('input', qrCheckDiff));
+function qrOnReceiveCode(p){
+  if(p.dir !== 'IN'){ qrMsg('qrRMsg', 'err', 'Questo è un QR cliente (già ricevuto). Per il ricevimento serve il QR dell\'etichetta fornitore.'); return; }
+  document.getElementById('qrRStand').value = p.stand;
+  document.getElementById('qrRForn').value = p.forn;
+  document.getElementById('qrRDich').value = p.colli || '';
+  document.getElementById('qrRRic').value = p.colli || '';
+  document.getElementById('qrRCode').value = '';
+  qrMsg('qrRMsg', 'ok', `Letto: stand ${p.stand}, fornitore ${p.forn}, ${p.colli} colli. Controlla i colli e registra.`);
+  qrCheckDiff();
+}
+document.getElementById('qrRScanBtn').addEventListener('click', ()=>{
+  qrMsg('qrRMsg', '', '');
+  qrStartScan('Inquadra il QR dell\'etichetta fornitore', qrOnReceiveCode, 'qrRMsg');
+});
+function qrCodeInputHandler(inputId, msgId, handler){
+  const el = document.getElementById(inputId);
+  const run = ()=>{
+    const v = el.value.trim(); if(!v) return;
+    const p = qrParse(v);
+    if(!p){ qrMsg(msgId, 'err', 'Codice non valido. Deve iniziare con VIP-IN- oppure VIP-OUT-.'); return; }
+    handler(p);
+  };
+  el.addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); run(); } });
+  el.addEventListener('paste', ()=> setTimeout(run, 0));
+}
+qrCodeInputHandler('qrRCode', 'qrRMsg', qrOnReceiveCode);
+
+function qrWithTimeout(promise, ms){
+  return Promise.race([promise, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+}
+document.getElementById('qrRSubmit').addEventListener('click', async ()=>{
+  const stand = qrClean(document.getElementById('qrRStand').value);
+  const forn  = qrClean(document.getElementById('qrRForn').value);
+  const dich  = qrInt(document.getElementById('qrRDich').value);
+  const ric   = qrInt(document.getElementById('qrRRic').value);
+  const note  = document.getElementById('qrRNote').value.trim();
+  const mode  = document.getElementById('qrRMode').value;
+  if(!stand || !forn || ric < 1){ qrMsg('qrRMsg', 'err', 'Servono stand, fornitore e almeno 1 collo ricevuto.'); return; }
+  const btn = document.getElementById('qrRSubmit');
+  btn.disabled = true; qrMsg('qrRMsg', 'warn', 'Salvataggio in corso...');
+  const ref = doc(qrCol);
+  const data = {
+    stand, fornitore:forn, colliDichiarati: dich || ric, colliRicevuti: ric,
+    stato: qrStatoProblema ? 'Problema' : 'Integra', note,
+    ts: Timestamp.now(), consegna:'da_consegnare'
+  };
+  let saveErr = null;
+  try{ await qrWithTimeout(setDoc(ref, data), 7000); }catch(e){ saveErr = e; }
+  btn.disabled = false;
+  const warn = qrStatoProblema ? 'MERCE CON PROBLEMI' : (dich && dich !== ric ? `COLLI: ${ric} su ${dich}` : '');
+  const labels = qrLabelList({
+    tipo:'cli', stand, forn, colli:ric, code:qrCodeOut(stand, forn, ric, ref.id),
+    extra:'Ricevuto ' + qrFmt(data.ts), warn
+  }, mode);
+  if(saveErr){
+    qrMsg('qrRMsg', 'err', 'ATTENZIONE: registrazione NON salvata nel database (' + (saveErr.code || saveErr.message) + '). Controlla connessione e regole di Firestore. Le etichette si stampano comunque.');
+  }else{
+    qrMsg('qrRMsg', 'ok', `Registrato: stand ${stand}, fornitore ${forn}, ${ric} colli.`);
+  }
+  ['qrRStand','qrRForn','qrRDich','qrRRic','qrRNote','qrRCode'].forEach(id => document.getElementById(id).value = '');
+  qrMsg('qrRDiff', '', '');
+  document.getElementById('qrBtnOk').click();
+  qrPrintLabels(labels);
+});
+
+// ---- consegna allo stand ----
+function qrOnDeliverCode(p){
+  if(p.dir !== 'OUT'){ qrMsg('qrDMsg', 'err', 'Questo è il QR dell\'etichetta fornitore. Per la consegna allo stand serve l\'etichetta cliente (VIP-OUT).'); return; }
+  const rec = qrRecords.find(r => r.id === p.id);
+  qrDeliv = { p, rec };
+  document.getElementById('qrDCode').value = '';
+  const already = rec && rec.consegna === 'consegnato';
+  document.getElementById('qrDFound').innerHTML = `<div class="qr-found">
+    Stand <b>${qrEsc(p.stand)}</b> · Fornitore <b>${qrEsc(p.forn)}</b> · Colli <b>${p.colli}</b>
+    ${rec ? `<br>Ricevuto il ${qrFmt(rec.ts)} · merce ${qrEsc(rec.stato)}${rec.note ? ' · ' + qrEsc(rec.note) : ''}` : '<br><span style="color:var(--ink-dim)">Registrazione non ancora visibile in elenco (verrà completata alla conferma).</span>'}
+    ${already ? `<br><b style="color:var(--red)">GIÀ CONSEGNATO il ${qrFmt(rec.consegnatoTs)}${rec.ritiratoDa ? ' a ' + qrEsc(rec.ritiratoDa) : ''}</b>` : ''}
+  </div>`;
+  document.getElementById('qrDConfirm').disabled = !!already;
+  qrMsg('qrDMsg', already ? 'warn' : '', already ? 'Questa etichetta risulta già consegnata.' : '');
+}
+document.getElementById('qrDScanBtn').addEventListener('click', ()=>{
+  qrMsg('qrDMsg', '', '');
+  qrStartScan('Inquadra l\'etichetta cliente sul collo', qrOnDeliverCode, 'qrDMsg');
+});
+qrCodeInputHandler('qrDCode', 'qrDMsg', qrOnDeliverCode);
+document.getElementById('qrDConfirm').addEventListener('click', async ()=>{
+  if(!qrDeliv) return;
+  const { p, rec } = qrDeliv;
+  const btn = document.getElementById('qrDConfirm');
+  btn.disabled = true; qrMsg('qrDMsg', 'warn', 'Salvataggio in corso...');
+  const data = {
+    stand:p.stand, fornitore:p.forn, colliRicevuti:p.colli,
+    consegna:'consegnato', consegnatoTs:Timestamp.now(),
+    ritiratoDa: document.getElementById('qrDRitirato').value.trim()
+  };
+  if(!rec){ data.ts = Timestamp.now(); data.colliDichiarati = p.colli; data.stato = 'Integra'; data.note = ''; }
+  try{
+    await qrWithTimeout(setDoc(doc(db, 'ricevimenti_qr', p.id), data, { merge:true }), 7000);
+    qrMsg('qrDMsg', 'ok', `Consegna registrata: stand ${p.stand}, ${p.colli} colli.`);
+    document.getElementById('qrDFound').innerHTML = '';
+    document.getElementById('qrDRitirato').value = '';
+    qrDeliv = null;
+  }catch(e){
+    btn.disabled = false;
+    qrMsg('qrDMsg', 'err', 'Consegna NON salvata (' + (e.code || e.message) + '). Controlla connessione e regole di Firestore, poi riprova.');
+  }
+});
+
+// ---- registro (sincronizzato in tempo reale) ----
+function qrRenderLog(){
+  const today = qrRecords.filter(r => qrIsToday(r.ts));
+  document.getElementById('qrKpiRic').textContent = today.length;
+  document.getElementById('qrKpiColli').textContent = today.reduce((s, r) => s + (r.colliRicevuti || 0), 0);
+  document.getElementById('qrKpiDa').textContent = qrRecords.filter(r => r.consegna !== 'consegnato').length;
+  document.getElementById('qrKpiCons').textContent = qrRecords.filter(r => qrIsToday(r.consegnatoTs)).length;
+  let list = qrRecords;
+  if(qrFilter === 'Da consegnare') list = qrRecords.filter(r => r.consegna !== 'consegnato');
+  if(qrFilter === 'Consegnati') list = qrRecords.filter(r => r.consegna === 'consegnato');
+  list = list.slice(0, 100);
+  document.getElementById('qrLogBody').innerHTML = list.length ? list.map(r => {
+    const diff = r.colliDichiarati && r.colliDichiarati !== r.colliRicevuti ? ` <span style="color:var(--amber)" title="dichiarati ${r.colliDichiarati}">⚠</span>` : '';
+    return `<tr>
+      <td>${qrFmt(r.ts)}</td><td><b>${qrEsc(r.stand)}</b></td><td>${qrEsc(r.fornitore)}</td>
+      <td>${r.colliRicevuti}${diff}</td>
+      <td><span class="badge ${r.stato === 'Integra' ? 'arrivo' : 'ritardo'}">${qrEsc(r.stato)}</span></td>
+      <td>${r.consegna === 'consegnato' ? `<span class="badge completata">${qrFmt(r.consegnatoTs)}</span>` : '<span class="badge attesa">Da consegnare</span>'}</td>
+      <td><button class="remove-btn qr-reprint" data-id="${qrEsc(r.id)}">Ristampa</button></td>
+    </tr>`;
+  }).join('') : '<tr><td colspan="7" class="empty-hint">Nessun ricevimento registrato.</td></tr>';
+}
+document.getElementById('qrFilters').addEventListener('click', e => {
+  if(e.target.tagName !== 'BUTTON') return;
+  document.querySelectorAll('#qrFilters .filter-btn').forEach(b => b.classList.remove('active'));
+  e.target.classList.add('active'); qrFilter = e.target.dataset.f; qrRenderLog();
+});
+document.getElementById('qrLogBody').addEventListener('click', e => {
+  const b = e.target.closest('.qr-reprint'); if(!b) return;
+  const r = qrRecords.find(x => x.id === b.dataset.id); if(!r) return;
+  const mode = document.getElementById('qrRMode').value;
+  const warn = r.stato !== 'Integra' ? 'MERCE CON PROBLEMI' : (r.colliDichiarati && r.colliDichiarati !== r.colliRicevuti ? `COLLI: ${r.colliRicevuti} su ${r.colliDichiarati}` : '');
+  qrPrintLabels(qrLabelList({
+    tipo:'cli', stand:r.stand, forn:r.fornitore, colli:r.colliRicevuti,
+    code:qrCodeOut(r.stand, r.fornitore, r.colliRicevuti, r.id), extra:'Ricevuto ' + qrFmt(r.ts), warn
+  }, mode));
+});
+document.getElementById('qrPrintLog').addEventListener('click', ()=>{
+  qrResetPrintMode();
+  document.getElementById('printTitle').textContent = 'Viping — Registro ricevimenti merce';
+  document.getElementById('printDate').textContent = todayFull();
+  let list = qrRecords;
+  if(qrFilter === 'Da consegnare') list = qrRecords.filter(r => r.consegna !== 'consegnato');
+  if(qrFilter === 'Consegnati') list = qrRecords.filter(r => r.consegna === 'consegnato');
+  const rows = list.slice(0, 300).map(r => `<tr><td>${qrFmt(r.ts)}</td><td>${qrEsc(r.stand)}</td><td>${qrEsc(r.fornitore)}</td><td>${r.colliRicevuti}${r.colliDichiarati && r.colliDichiarati !== r.colliRicevuti ? ' (dich. ' + r.colliDichiarati + ')' : ''}</td><td>${qrEsc(r.stato)}${r.note ? ' — ' + qrEsc(r.note) : ''}</td><td>${r.consegna === 'consegnato' ? qrFmt(r.consegnatoTs) + (r.ritiratoDa ? ' · ' + qrEsc(r.ritiratoDa) : '') : 'DA CONSEGNARE'}</td></tr>`).join('')
+    || '<tr><td colspan="6">Nessun ricevimento.</td></tr>';
+  document.body.classList.add('qr-printing');
+  window.addEventListener('afterprint', qrResetPrintMode, { once:true });
+  document.getElementById('printBody2').innerHTML = `<table><thead><tr><th>Data</th><th>Stand</th><th>Fornitore</th><th>Colli</th><th>Merce</th><th>Consegna</th></tr></thead><tbody>${rows}</tbody></table>`;
+  window.print();
+});
+onSnapshot(query(qrCol, orderBy('ts', 'desc')), snap => {
+  qrRecords = snap.docs.map(d => Object.assign({ id:d.id }, d.data()));
+  qrMsg('qrLogErr', '', '');
+  qrRenderLog();
+  if(qrDeliv && qrDeliv.p) qrDeliv.rec = qrRecords.find(r => r.id === qrDeliv.p.id);
+}, err => {
+  qrMsg('qrLogErr', 'err', 'Impossibile leggere il registro (' + (err.code || err.message) + '). Controlla connessione e regole di Firestore.');
+});
+qrRenderLog();
 
 // ============ INIT ============
 function renderAll(){
